@@ -1,0 +1,179 @@
+# Module 1 - Core Proxy & Dynamic Router Engine (nhóm m1_proxy)
+#
+# Tuân theo quy định triển khai lên server chung (~/PROXY_SYSTEM/m1_proxy):
+#   - service và container_name đều có tiền tố m1_
+#   - dùng mạng chung proxy_system (external), gọi module khác bằng tên service
+#   - chỉ mở port 80 và dải 8100-8199; các port debug chỉ bind 127.0.0.1
+#   - bind mount đường dẫn tương đối, cấu hình mount :ro, không dùng named volume
+#   - image ghim phiên bản cụ thể, có healthcheck, giới hạn CPU/RAM,
+#     restart: unless-stopped, giới hạn log json-file
+#
+# Các mock (giả lập Module 2, Module 3, website đích, CDN, FlareSolverr) nằm trong
+# profile "mock". Bật/tắt bằng biến COMPOSE_PROFILES trong file .env.
+
+x-common: &common
+  restart: unless-stopped
+  user: "${M1_UID:-1000}:${M1_GID:-1000}"
+  networks:
+    - proxy_system
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-python-mock: &python-mock
+  <<: *common
+  image: python:3.12.8-alpine3.21
+  working_dir: /app
+  command: ["python", "server.py"]
+  profiles: ["mock"]
+  deploy:
+    resources:
+      limits:
+        cpus: "0.25"
+        memory: 64M
+  healthcheck: &py-health
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 5s
+
+services:
+  # ------------------------------------------------------------------ Module 1
+  m1_proxy_core:
+    <<: *common
+    image: traefik:v3.2.5
+    container_name: m1_proxy_core
+    environment:
+      # Địa chỉ các module khác, được m1_proxy_core/config/dynamic.yml đọc qua Go template
+      M1_DEBUG: "${M1_DEBUG:-false}"
+      M1_CONFIG_URL: "${M1_CONFIG_URL:-http://m1_mock_module3:8080/api/sites}"
+      M1_CONTRACT_A_URL: "${M1_CONTRACT_A_URL:-http://m1_mock_module2:8080/contract-a/process}"
+      M1_ASSET_ALLOWED_HOSTS: "${M1_ASSET_ALLOWED_HOSTS:-m1_mock_cdn}"
+      M1_FLARESOLVERR_URL: "${M1_FLARESOLVERR_URL:-http://m1_mock_flaresolverr:8080/v1}"
+    ports:
+      - "${M1_HTTP_PORT:-80}:8000"                          # traffic chính
+      - "127.0.0.1:${M1_DASHBOARD_PORT:-8100}:8080"         # dashboard Traefik (chỉ truy cập từ máy chủ)
+    volumes:
+      - ./m1_proxy_core/config:/etc/traefik:ro              # traefik.yml + dynamic.yml
+      - ./plugin:/plugins-local/src/github.com/example/module1-proxy-plugin:ro
+      - ./m1_proxy_core/logs:/logs
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      m1_mock_module3:
+        condition: service_healthy
+        required: false
+      m1_mock_module2:
+        condition: service_healthy
+        required: false
+
+  # ------------------------------------------------------------------ Mock (profile "mock")
+  m1_mock_module3:
+    <<: *python-mock
+    container_name: m1_mock_module3
+    volumes:
+      - ./m1_mock_module3:/app:ro
+    ports:
+      - "127.0.0.1:${M1_MOCK_MODULE3_PORT:-8193}:8080"
+
+  m1_mock_module2:
+    <<: *python-mock
+    container_name: m1_mock_module2
+    volumes:
+      - ./m1_mock_module2:/app:ro
+    ports:
+      - "127.0.0.1:${M1_MOCK_MODULE2_PORT:-8194}:8080"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+
+  m1_mock_google:
+    <<: *python-mock
+    container_name: m1_mock_google
+    environment:
+      UPSTREAM_NAME: mock-google
+    volumes:
+      - ./m1_mock_upstream:/app:ro
+
+  m1_mock_github:
+    <<: *python-mock
+    container_name: m1_mock_github
+    environment:
+      UPSTREAM_NAME: mock-github
+    volumes:
+      - ./m1_mock_upstream:/app:ro
+
+  m1_mock_docs:
+    <<: *python-mock
+    container_name: m1_mock_docs
+    environment:
+      UPSTREAM_NAME: mock-docs
+    volumes:
+      - ./m1_mock_upstream:/app:ro
+
+  m1_mock_cdn:
+    <<: *python-mock
+    container_name: m1_mock_cdn
+    volumes:
+      - ./m1_mock_cdn:/app:ro
+    ports:
+      - "127.0.0.1:${M1_MOCK_CDN_PORT:-8195}:8080"
+    healthcheck:
+      <<: *py-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/assets/app.css', timeout=3)"]
+
+  m1_mock_flaresolverr:
+    <<: *python-mock
+    container_name: m1_mock_flaresolverr
+    volumes:
+      - ./m1_mock_flaresolverr:/app:ro
+    ports:
+      - "127.0.0.1:${M1_MOCK_FLARESOLVERR_PORT:-8196}:8080"
+
+  # ------------------------------------------------------------------ FlareSolverr thật (profile "real-flare")
+  m1_flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:v3.3.21
+    container_name: m1_flaresolverr
+    profiles: ["real-flare"]
+    restart: unless-stopped
+    networks:
+      - proxy_system
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      LOG_LEVEL: info
+    ports:
+      - "127.0.0.1:${M1_FLARESOLVERR_PORT:-8191}:8191"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8191/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+networks:
+  proxy_system:
+    external: true
+    name: proxy_system

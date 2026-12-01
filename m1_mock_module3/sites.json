@@ -1,0 +1,63 @@
+{
+  "version": "phase9-v1",
+  "sites": [
+    {
+      "site_id": "site_google",
+      "enabled": true,
+      "upstream": "http://m1_mock_google:8080",
+      "path_prefix": "/google",
+      "strip_path_prefix": true,
+      "hosts": [
+        "google.local"
+      ],
+      "ports": [],
+      "script_name": "modify_google.py",
+      "intercept": true,
+      "asset_proxy_enabled": true
+    },
+    {
+      "site_id": "site_github",
+      "enabled": true,
+      "upstream": "http://m1_mock_github:8080",
+      "path_prefix": "/github",
+      "strip_path_prefix": true,
+      "hosts": [
+        "github.local"
+      ],
+      "ports": [],
+      "script_name": "modify_github.py",
+      "intercept": true,
+      "asset_proxy_enabled": true
+    },
+    {
+      "site_id": "site_docs",
+      "enabled": true,
+      "upstream": "http://m1_mock_docs:8080",
+      "path_prefix": "/docs",
+      "strip_path_prefix": true,
+      "hosts": [
+        "docs.local"
+      ],
+      "ports": [],
+      "script_name": "",
+      "intercept": false,
+      "asset_proxy_enabled": true
+    },
+    {
+      "site_id": "site_flare",
+      "enabled": true,
+      "upstream": "https://protected.example.test",
+      "path_prefix": "/flare",
+      "strip_path_prefix": true,
+      "hosts": [
+        "flare.local"
+      ],
+      "ports": [],
+      "script_name": "",
+      "intercept": false,
+      "asset_proxy_enabled": false,
+      "flaresolverr_enabled": true,
+      "flaresolverr_max_timeout_ms": 5000
+    }
+  ]
+}

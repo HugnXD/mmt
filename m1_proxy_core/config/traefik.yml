@@ -1,0 +1,42 @@
+# Cấu hình tĩnh của Traefik (container m1_proxy_core).
+# Container chạy bằng user thường (không phải root) nên lắng nghe ở cổng 8000 bên trong;
+# docker-compose.yml map cổng 80 của máy chủ vào cổng này.
+
+entryPoints:
+  web:
+    address: ":8000"
+
+api:
+  dashboard: true
+  insecure: true          # dashboard ở cổng 8080 bên trong container (map ra M1_DASHBOARD_PORT)
+
+ping: {}                  # dùng cho healthcheck
+
+log:
+  level: INFO
+
+# Access log dạng JSON chuẩn hóa (Module 4 - IDS đọc file này)
+accessLog:
+  filePath: /logs/access.log
+  format: json
+  bufferingSize: 0       # ghi ngay từng dòng (Module 4 đọc theo thời gian thực)
+  fields:
+    defaultMode: keep
+    headers:
+      defaultMode: drop
+      names:
+        User-Agent: keep
+        Referer: keep
+        X-Forwarded-For: keep
+        X-Module1-Site-Id: keep
+        X-Module1-Interception: keep
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yml
+    watch: true
+
+experimental:
+  localPlugins:
+    module1proxy:
+      moduleName: github.com/example/module1-proxy-plugin

@@ -1,0 +1,43 @@
+# Cấu hình động của Traefik: router, middleware plugin Module 1.
+# Các địa chỉ của module khác được lấy từ biến môi trường (file .env) qua Go template,
+# nên khi chuyển từ mock sang Module 2/3 thật chỉ cần sửa .env, không sửa file này.
+
+http:
+  routers:
+    m1-router:
+      rule: "PathPrefix(`/`)"
+      entryPoints:
+        - web
+      middlewares:
+        - m1-proxy
+      service: m1-unused       # plugin tự chuyển tiếp request nên service này không bao giờ được gọi
+
+  services:
+    # Router bắt buộc phải có service. Không dùng noop@internal vì Traefik coi đó là
+    # tài nguyên nội bộ và không ghi access log cho router đó.
+    m1-unused:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:1"
+
+  middlewares:
+    m1-proxy:
+      plugin:
+        module1proxy:
+          debug: {{ env "M1_DEBUG" | default "false" }}
+          allowUnmatched: false
+          configURL: "{{ env "M1_CONFIG_URL" | default "http://m1_mock_module3:8080/api/sites" }}"
+          pollIntervalSeconds: 5
+          configRequestTimeoutMillis: 1500
+          upstreamRequestTimeoutMillis: 10000
+          contractAURL: "{{ env "M1_CONTRACT_A_URL" | default "http://m1_mock_module2:8080/contract-a/process" }}"
+          contractATimeoutMillis: 10000
+          maxInterceptBodyBytes: 1048576
+          assetRequestTimeoutMillis: 10000
+          assetMaxResponseBytes: 10485760
+          assetAllowedHosts:
+{{- range (env "M1_ASSET_ALLOWED_HOSTS" | default "m1_mock_cdn" | splitList ",") }}
+            - "{{ trim . }}"
+{{- end }}
+          flareSolverrURL: "{{ env "M1_FLARESOLVERR_URL" | default "http://m1_mock_flaresolverr:8080/v1" }}"
+          flareSolverrClientTimeoutMillis: 10000
